@@ -1,6 +1,7 @@
 import streamlit as st
 from crew_setup import crew
 import time
+from litellm import RateLimitError
 
 # ---------------- PAGE CONFIG ----------------
 st.set_page_config(
@@ -69,18 +70,14 @@ st.divider()
 
 # ---------------- RUN CREW ----------------
 if run_button:
-
     if not topic:
         st.warning("⚠️ Please enter a topic first.")
-
     else:
-
         progress = st.progress(0)
 
         with st.spinner("🤖 AI Agents are working..."):
-
             try:
-
+                # Step 1: Simulate agent progress
                 progress.progress(20)
                 research_output.info("Researching the topic...")
                 time.sleep(1)
@@ -93,17 +90,29 @@ if run_button:
                 summary_output.info("Preparing explanation...")
                 time.sleep(1)
 
-                # Run CrewAI
-                result = crew.kickoff(inputs={"topic": topic})
+                # Step 2: Run CrewAI safely
+                try:
+                    result = crew.kickoff(inputs={"topic": topic})
+                except RateLimitError:
+                    st.error("❌ Groq API rate limit reached. Please wait a minute and try again.")
+                    st.stop()
+                except Exception as e:
+                    st.error("❌ Error running the AI crew")
+                    st.code(str(e))
+                    st.stop()
+
+                # Step 3: Safely extract agent outputs
+                if hasattr(result, "tasks_output") and len(result.tasks_output) >= 3:
+                    research_text = result.tasks_output[0].raw
+                    analysis_text = result.tasks_output[1].raw
+                    summary_text = result.tasks_output[2].raw
+                else:
+                    st.error("❌ AI crew did not return results. Try again later.")
+                    st.stop()
 
                 progress.progress(100)
 
-                # Extract outputs from agents
-                research_text = result.tasks_output[0].raw
-                analysis_text = result.tasks_output[1].raw
-                summary_text = result.tasks_output[2].raw
-
-                # Display outputs
+                # ---------------- DISPLAY OUTPUT ----------------
                 research_output.success("Research Completed")
                 st.markdown("### 🔎 Research Findings")
                 st.markdown(research_text)
@@ -120,7 +129,7 @@ if run_button:
                 st.markdown("### 👨‍🏫 Student-Friendly Explanation")
                 st.markdown(summary_text)
 
-                # ---------------- DOWNLOAD SECTION ----------------
+                # ---------------- DOWNLOAD REPORT ----------------
                 full_report = f"""
 RESEARCH OUTPUT
 -----------------
@@ -134,7 +143,6 @@ FINAL EXPLANATION
 -----------------
 {summary_text}
 """
-
                 st.divider()
 
                 st.download_button(
@@ -144,12 +152,11 @@ FINAL EXPLANATION
                 )
 
             except Exception as e:
-                st.error("❌ Error running the AI crew")
+                st.error("❌ Unexpected error occurred")
                 st.code(str(e))
 
 # ---------------- FOOTER ----------------
 st.divider()
-
 st.markdown("""
 ### 🧠 AI Research Crew
 
